@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Experimento: câmera do VAR</title>
+    <!--
+        EXPERIMENTO TEMPORÁRIO (prova de conceito).
+        Objetivo: descobrir se a gravação contínua + replay funciona no celular.
+        Não usa Laravel e não envia nada para o servidor. Apagar depois do teste.
+    -->
+    <style>
+        :root { color-scheme: dark; }
+        body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; background: #111; color: #eee; }
+        h1 { font-size: 20px; margin: 0 0 8px; }
+        h2 { font-size: 16px; margin: 24px 0 8px; }
+        p { margin: 4px 0 12px; color: #aaa; }
+        video { width: 100%; max-height: 50vh; background: #000; border-radius: 8px; }
+        button { width: 100%; margin: 6px 0; padding: 14px 20px; border: 0; border-radius: 8px; font-size: 18px; color: #fff; }
+        button:disabled { opacity: .4; }
+        #btnStart { background: #2563eb; }
+        #btnVar { background: #dc2626; font-size: 22px; font-weight: bold; }
+        #status { margin: 8px 0; padding: 8px; border-radius: 8px; background: #222; font-weight: bold; }
+        #log { max-height: 35vh; overflow: auto; padding: 8px; border-radius: 8px; background: #000; font: 12px/1.4 monospace; white-space: pre-wrap; }
+        .replay { margin: 12px 0; padding: 8px; border: 1px solid #333; border-radius: 8px; }
+        .replay small { display: block; margin: 4px 0 10px; color: #aaa; }
+        a { color: #93c5fd; }
+    </style>
+</head>
+<body>
+    <h1>Experimento: câmera do VAR</h1>
+    <p>Liga a câmera, grava sem parar e, ao tocar no botão, mostra o replay dos segundos anteriores.</p>
+
+    <video id="preview" autoplay muted playsinline></video>
+    <div id="status">Câmera desligada.</div>
+
+    <button id="btnStart">Ligar câmera</button>
+    <button id="btnVar" disabled>🟥 CHAMA O VAR</button>
+
+    <h2>Replays</h2>
+    <div id="replays"><p>Nenhum ainda.</p></div>
+
+    <h2>Informações técnicas</h2>
+    <div id="log"></div>
+
+    <script>
+        // Duração de cada bloco de gravação, em milissegundos (10 segundos).
+        const SEGMENT_MS = 10000;
+
+        // Formatos de vídeo que tentamos, em ordem de preferência.
+        // O iPhone (Safari) costuma aceitar só MP4; o Chrome aceita WebM (e, nas versões novas, MP4).
+        const MIME_CANDIDATES = [
+            'video/mp4;codecs=avc1',
+            'video/mp4',
+            'video/webm;codecs=vp9,opus',
+            'video/webm;codecs=vp8,opus',
+            'video/webm',
+        ];
+
+        const preview = document.getElementById('preview');
+        const statusBox = document.getElementById('status');
+        const btnStart = document.getElementById('btnStart');
+        const btnVar = document.getElementById('btnVar');
+        const replaysBox = document.getElementById('replays');
+        const logBox = document.getElementById('log');
+
+        let stream = null;          // imagem/som da câmera
+        let mimeType = '';          // formato escolhido
+        let currentRecorder = null; // gravador do bloco que está gravando agora
+        let segmentTimer = null;    // relógio que troca de bloco a cada 10s
+        let replayCount = 0;
+
+        // Promessa com o bloco ANTERIOR ao atual. É uma "promessa" porque o arquivo
+        // do bloco só fica pronto alguns milissegundos depois de mandarmos parar.
+        let previousSegmentPromise = Promise.resolve(null);
+
+        /**
+         * Escreve uma mensagem no painel "Informações técnicas".
+         * No celular não temos o console do navegador à mão, então mostramos tudo na tela.
+         */
+        function log(message) {
+            const time = new Date().toLocaleTimeString();
+            logBox.textContent = `[${time}] ${message}\n` + logBox.textContent;
+        }
+
+        // Qualquer erro inesperado também aparece na tela.
+        window.addEventListener('error', (event) => log('ERRO: ' + event.message));
+        window.addEventListener('unhandledrejection', (event) => log('ERRO: ' + (event.reason?.message || event.reason)));
+
+        /**
+         * Escolhe o primeiro formato de vídeo que este navegador sabe gravar.
+         * Retorna null se o navegador não tem MediaRecorder (não grava de jeito nenhum).
+         */
+        function pickMimeType() {
+            if (!window.MediaRecorder) {
+                return null;
+            }
+
+            return MIME_CANDIDATES.find((type) => MediaRecorder.isTypeSupported(type)) || '';
+        }
+
+        /**
+         * Pede ao celular para não apagar a tela (Wake Lock).
+         * Se a tela apagar, o navegador pausa a página e a gravação para.
+         */
+        async function keepScreenOn() {
+            if (!('wakeLock' in navigator)) {
+                log('Wake Lock indisponível: a tela pode apagar sozinha. Desative o bloqueio automático do celular para o teste.');
+                return;
+            }
+
+            try {
+                await navigator.wakeLock.request('screen');
+                log('Wake Lock ativo: a tela deve ficar ligada.');
+            } catch (error) {
+                log('Wake Lock recusado: ' + error.message);
+            }
+        }
+
+        // O Wake Lock é perdido quando a página sai da tela; pedimos de novo ao voltar.
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') {
+                log('A página saiu da tela: a gravação pode ter parado.');
+            } else if (stream) {
+                keepScreenOn();
+            }
+        });
+
+        /**
+         * Começa a gravar um bloco novo.
+         * Cada bloco é um arquivo de vídeo completo e independente (dá para tocar sozinho).
+         */
+        function startSegment() {
+            const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {});
+            const chunks = [];
+
+            recorder.startedAt = Date.now();
+            recorder.ondataavailable = (event) => {
+                if (event.data.size > 0) {
+                    chunks.push(event.data);
+                }
+            };
+
+            // "finished" fica pronto quando o bloco termina, já com o arquivo montado.
+            recorder.finished = new Promise((resolve) => {
+                recorder.onstop = () => resolve({
+                    blob: new Blob(chunks, { type: recorder.mimeType || mimeType }),
+                    durationMs: Date.now() - recorder.startedAt,
+                });
+            });
+
+            recorder.start();
+            currentRecorder = recorder;
+
+            // Daqui a 10 segundos, fecha este bloco e começa outro.
+            segmentTimer = setTimeout(rotateSegment, SEGMENT_MS);
+        }
+
+        /**
+         * Troca de bloco: começa o próximo e só depois para o atual,
+         * para não ficar nenhum "buraco" sem gravação entre os dois.
+         * Guardamos só o bloco que acabou; o anterior a ele é descartado.
+         */
+        function rotateSegment() {
+            const finishing = currentRecorder;
+
+            startSegment();
+            finishing.stop();
+
+            previousSegmentPromise = finishing.finished;
+        }
+
+        /**
+         * Botão "CHAMA O VAR": fecha o bloco atual na hora do clique
+         * e junta com o bloco anterior. A câmera continua gravando.
+         */
+        async function callVar() {
+            btnVar.disabled = true;
+            clearTimeout(segmentTimer);
+
+            const beforePromise = previousSegmentPromise;
+            const finishing = currentRecorder;
+
+            startSegment();
+            finishing.stop();
+            previousSegmentPromise = finishing.finished;
+
+            const [before, current] = await Promise.all([beforePromise, finishing.finished]);
+            showReplay(before, current);
+
+            btnVar.disabled = false;
+        }
+
+        /**
+         * Mostra um replay na tela: os blocos que seriam enviados ao servidor.
+         * No sistema de verdade, o servidor juntaria os dois e cortaria os 10s exatos com FFmpeg.
+         */
+        function showReplay(before, current) {
+            replayCount++;
+
+            if (replayCount === 1) {
+                replaysBox.innerHTML = '';
+            }
+
+            const segments = before ? [before, current] : [current];
+            const totalSeconds = segments.reduce((sum, segment) => sum + segment.durationMs, 0) / 1000;
+            const extension = (current.blob.type || mimeType).includes('mp4') ? 'mp4' : 'webm';
+
+            const box = document.createElement('div');
+            box.className = 'replay';
+            box.innerHTML = `<strong>Replay #${replayCount}</strong>
+                <small>${segments.length} bloco(s), ${totalSeconds.toFixed(1)}s no total.
+                O servidor cortaria os últimos ${Math.min(10, totalSeconds).toFixed(1)}s.</small>`;
+
+            segments.forEach((segment, index) => {
+                const url = URL.createObjectURL(segment.blob);
+                const label = segments.length === 2 && index === 0 ? 'Bloco anterior' : 'Bloco até o clique';
+                const sizeKb = Math.round(segment.blob.size / 1024);
+
+                box.insertAdjacentHTML('beforeend', `
+                    <div>${label}: ${(segment.durationMs / 1000).toFixed(1)}s, ${sizeKb} KB, ${segment.blob.type || '(tipo vazio)'}</div>
+                    <video controls playsinline src="${url}"></video>
+                    <small><a href="${url}" download="var-${replayCount}-parte${index + 1}.${extension}">Baixar este bloco</a></small>
+                `);
+            });
+
+            replaysBox.prepend(box);
+            log(`Replay #${replayCount}: ${segments.map((s) => (s.durationMs / 1000).toFixed(1) + 's').join(' + ')}`);
+        }
+
+        /**
+         * Liga a câmera traseira e começa a gravação contínua.
+         */
+        async function startCamera() {
+            btnStart.disabled = true;
+
+            log('Navegador: ' + navigator.userAgent);
+            log('Contexto seguro (HTTPS ou localhost)? ' + (window.isSecureContext ? 'sim' : 'NÃO, a câmera vai ser bloqueada'));
+
+            if (!navigator.mediaDevices?.getUserMedia) {
+                log('O navegador não liberou o acesso à câmera. Abra a página por HTTPS ou localhost.');
+                btnStart.disabled = false;
+                return;
+            }
+
+            mimeType = pickMimeType();
+
+            if (mimeType === null) {
+                log('Este navegador não tem MediaRecorder: não consegue gravar vídeo.');
+                btnStart.disabled = false;
+                return;
+            }
+
+            log('Formato de gravação: ' + (mimeType || 'padrão do navegador'));
+
+            // "environment" = câmera traseira. "ideal" = se não tiver, usa a que tiver.
+            const video = { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } };
+
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video, audio: true });
+            } catch (error) {
+                log(`Não deu com áudio (${error.name}). Tentando só vídeo...`);
+
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+                } catch (secondError) {
+                    log(`Não foi possível abrir a câmera: ${secondError.name} - ${secondError.message}`);
+                    btnStart.disabled = false;
+                    return;
+                }
+            }
+
+            preview.srcObject = stream;
+
+            const settings = stream.getVideoTracks()[0].getSettings();
+            log(`Câmera aberta: ${settings.width}x${settings.height}, ${Math.round(settings.frameRate || 0)} fps, áudio: ${stream.getAudioTracks().length > 0 ? 'sim' : 'não'}`);
+
+            await keepScreenOn();
+            startSegment();
+            btnVar.disabled = false;
+
+            // Atualiza o status a cada meio segundo, para ver os blocos trocando.
+            setInterval(() => {
+                const seconds = ((Date.now() - currentRecorder.startedAt) / 1000).toFixed(1);
+                statusBox.textContent = `🔴 Gravando. Bloco atual: ${seconds}s de ${SEGMENT_MS / 1000}s`;
+            }, 500);
+        }
+
+        btnStart.addEventListener('click', startCamera);
+        btnVar.addEventListener('click', callVar);
+    </script>
+</body>
+</html>
