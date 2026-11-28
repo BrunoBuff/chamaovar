@@ -210,7 +210,7 @@
             box.className = 'replay';
             box.innerHTML = `<strong>Replay #${replayCount}</strong>
                 <small>${segments.length} bloco(s), ${totalSeconds.toFixed(1)}s no total.
-                O servidor cortaria os últimos ${Math.min(10, totalSeconds).toFixed(1)}s.</small>`;
+                O servidor cortaria os últimos ${Math.min(30, totalSeconds).toFixed(1)}s.</small>`;
 
             segments.forEach((segment, index) => {
                 const url = URL.createObjectURL(segment.blob);
