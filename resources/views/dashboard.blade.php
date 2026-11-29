@@ -6,7 +6,7 @@
     </x-slot>
 
     <div class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
+        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
                 <div class="p-6 text-gray-900">
                     <h3 class="text-lg font-medium text-gray-900">Enviar um vídeo</h3>
@@ -33,6 +33,32 @@
 
                 <x-primary-button>Enviar vídeo</x-primary-button>
             </form>
+                </div>
+            </div>
+
+            {{-- Lista com os vídeos do usuário logado (vem do VideoController@index). --}}
+            <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
+                <div class="p-6 text-gray-900">
+                    <h3 class="text-lg font-medium text-gray-900">Meus replays</h3>
+
+                    {{-- @forelse é um @foreach com um "plano B": se a lista vier vazia, mostra o @empty. --}}
+                    <ul class="mt-4 divide-y divide-gray-200">
+                        @forelse ($videos as $video)
+                            <li class="py-3">
+                                {{-- Título é opcional no upload; sem título, mostramos o nome do arquivo. --}}
+                                <p class="font-medium">{{ $video->title ?? $video->original_name }}</p>
+
+                                {{-- created_at já vem como data (Carbon), então dá para formatar no padrão brasileiro. --}}
+                                {{-- Number::fileSize transforma bytes (ex.: 1048576) em texto legível (ex.: "1 MB"). --}}
+                                <p class="text-sm text-gray-600">
+                                    Enviado em {{ $video->created_at->format('d/m/Y H:i') }}
+                                    · {{ \Illuminate\Support\Number::fileSize($video->size) }}
+                                </p>
+                            </li>
+                        @empty
+                            <li class="py-3 text-sm text-gray-600">Você ainda não tem replays. Envie um vídeo acima!</li>
+                        @endforelse
+                    </ul>
                 </div>
             </div>
         </div>
