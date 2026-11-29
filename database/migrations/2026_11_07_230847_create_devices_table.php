@@ -23,10 +23,12 @@ return new class extends Migration
 
             // Hash SHA-256 do token (sempre 64 caracteres em hexadecimal).
             // unique() impede dois aparelhos com o mesmo token e cria um índice,
-            // o que deixa rápida a busca "qual device tem este token?" na API.
+            // o que deixa rápida a busca "qual celular tem este token?" quando o
+            // Modo câmera envia um replay autenticado pelo token do aparelho.
             $table->string('token_hash', 64)->unique();
 
-            // Último uso da API. nullable() porque um aparelho novo ainda não usou.
+            // Última vez que o celular enviou um replay usando o token.
+            // nullable() porque um aparelho recém-cadastrado ainda não enviou nada.
             $table->timestamp('last_used_at')->nullable();
 
             $table->timestamps();

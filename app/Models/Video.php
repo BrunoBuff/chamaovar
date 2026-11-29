@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Hidden(['path'])]
 class Video extends Model
 {
-    // Permite criar vídeos de teste com factory (vamos criar a factory no passo 7).
+    // Permite criar vídeos de teste com Video::factory() (ver VideoFactory).
     use HasFactory;
 
     /**

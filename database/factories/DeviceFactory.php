@@ -32,7 +32,7 @@ class DeviceFactory extends Factory
             // e guardar só o hash SHA-256 dele (64 caracteres).
             'token_hash' => hash('sha256', Str::random(40)),
 
-            // Celular novo: ainda não usou a API.
+            // Celular recém-cadastrado: ainda não enviou nenhum replay com o token.
             'last_used_at' => null,
         ];
     }

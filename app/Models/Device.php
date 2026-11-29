@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 #[Hidden(['token_hash'])]
 class Device extends Model
 {
-    // Permite criar devices de teste com factory (vamos criar a factory no passo 7).
+    // Permite criar celulares de teste com Device::factory() (ver DeviceFactory).
     use HasFactory;
 
     /**

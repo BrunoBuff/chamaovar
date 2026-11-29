@@ -162,43 +162,58 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 Projeto de estudo/hobby em Laravel: um "VAR" para lances esportivos. O celular fica gravando pelo navegador e, quando o usuário toca em **"CHAMA O VAR"**, os **últimos 10 segundos antes do clique** viram um replay salvo na conta dele.
 
+O projeto roda **só localmente** (não vai para o ar por enquanto, sem custo de hospedagem), mas é feito **"como se fosse sério"**: boas práticas, testes, segurança e decisões que permitiriam crescer depois.
+
 ## Stack
 
 - Laravel 13 com Breeze (Blade), PHP 8.3
 - Banco: SQLite (`database/database.sqlite`); os testes usam SQLite em memória
 - Testes: Pest 4
 - FFmpeg (a partir da etapa 3) para cortar os últimos 10 segundos
+- Fila do Laravel (driver `database`, já configurado) para o corte com FFmpeg rodar em segundo plano
+- Ambiente local: Laragon (`http://chamaovar.test`) + `npm run dev` para o Vite
 
 ## Fluxo principal
 
 1. O usuário se cadastra e faz login (Breeze).
 2. No celular, abre o **Modo câmera** no navegador: a câmera fica gravando continuamente, guardando só os segundos mais recentes (blocos de ~10s; mantém os 2 últimos).
-3. Ao tocar em **"CHAMA O VAR"**, a página envia automaticamente o trecho recente; o servidor corta (FFmpeg) os **últimos 10 segundos antes do clique** e salva como um replay na conta do usuário. A câmera continua gravando, então dá para chamar o VAR várias vezes.
-4. Também é possível enviar um vídeo por **upload web**; ele é cortado da mesma forma.
+3. Ao tocar em **"CHAMA O VAR"**, a página envia automaticamente o trecho recente; o servidor salva o trecho e coloca o corte numa **fila (Job)**: o FFmpeg corta os **últimos 10 segundos antes do clique** em segundo plano, e o replay aparece como "processando" e depois "pronto" na conta do usuário. A câmera continua gravando, então dá para chamar o VAR várias vezes.
+4. Também é possível enviar um vídeo por **upload web**. Ele **não é cortado**: é salvo inteiro, com limite de **200 MB** por arquivo (MP4, WebM ou MOV) para não encher o disco. O upload é um recurso extra; o objetivo principal é o Modo câmera.
 5. Um celular fixo (device) pode usar o Modo câmera autenticado pelo seu **token único** (guardado no banco **apenas como hash** SHA-256, nunca em texto puro), sem login de pessoa. Os replays vão para a conta do dono do device.
 6. No dashboard, **só o dono vê os próprios replays**.
 7. Os vídeos ficam em **storage privado** (fora de `public/`) e são servidos por um **controller que confere se quem pede é o dono** (responde 404 para quem não é).
 
-Limitações conhecidas: a câmera do navegador exige HTTPS (exceto em `localhost`) e só grava com a página aberta. A câmera nativa do celular não permite envio automático (o iOS não tem esse gatilho), por isso o Modo câmera é feito no próprio site.
+Limitações conhecidas: a câmera do navegador exige HTTPS (exceto em `localhost`) e só grava com a página aberta. A câmera nativa do celular não permite envio automático (o iOS não tem esse gatilho), por isso o Modo câmera é feito no próprio site. O celular não enxerga `chamaovar.test` (só existe no `hosts` do PC), então na etapa 4 será preciso um **túnel HTTPS gratuito** (ex.: "Share" do Laragon ou ngrok) para abrir o site no celular.
 
 ## Entidades
 
 - `users` (Breeze) — tem muitos `devices` e muitos `videos`
 - `devices` — pertence a um usuário; guarda `name`, `token_hash` (unique) e `last_used_at`. Apagar o usuário apaga os devices (cascade).
 - `videos` — pertence a um usuário e opcionalmente a um device; guarda `path` (storage privado), `original_name`, `mime_type`, `size` e `title`. Apagar o usuário apaga os vídeos (cascade); apagar o device mantém o vídeo com `device_id = null`.
-- Colunas que talvez entrem depois em `videos`: `duration` e `status` (processando/pronto).
+- Na etapa 3 entra em `videos` a coluna `status` (processando/pronto/falhou); `duration` talvez depois.
 
 ## Etapas
 
 1. ✅ Banco de dados: migrations, Models, factories e testes de devices e videos
-2. Upload web + dashboard + assistir (com conferência de dono)
-3. FFmpeg: cortar os últimos 10 segundos
-4. Modo câmera no navegador + botão "CHAMA O VAR"
+2. 🚧 Upload web + dashboard + assistir (com conferência de dono)
+   - 2.1 ✅ Upload (Form Request `StoreVideoRequest`, `VideoController@store`, rota `videos.store`, formulário no dashboard, testes)
+   - 2.2 Listar no dashboard só os vídeos do dono
+   - 2.3 Assistir, com conferência de dono (404 para quem não é)
+   - Ao fim da etapa 2: revisar o README
+3. FFmpeg em fila (Job): cortar os últimos 10 segundos de um trecho, com `status` processando/pronto (testado com um vídeo de exemplo; o Modo câmera passa a usar na etapa 4)
+4. Modo câmera no navegador + botão "CHAMA O VAR" (inclui o túnel HTTPS para o celular)
 5. Cadastro de devices + token (celular fixo no campo)
+
+Pendências avulsas:
+
+- Traduzir o site todo para **pt-BR** (telas do Breeze e mensagens padrão do Laravel; hoje `APP_LOCALE=en`).
+- Trocar `APP_URL` no `.env` de `http://localhost:8000` para `http://chamaovar.test`.
 
 ## Preferências de trabalho
 
 - Responder sempre em **português do Brasil**.
-- O usuário está **aprendendo**: **explicar o que vai ser feito antes de alterar arquivos**.
+- O usuário está **aprendendo** e **escreve o código ele mesmo**. Claude **não cria nem edita arquivos do projeto por conta própria**: passa as instruções passo a passo (comando a rodar, arquivo a abrir, código a escrever e o porquê), espera o usuário fazer e depois **confere** (lê o arquivo, roda `php -l` e os testes) e aponta os erros. Só edita arquivos quando o usuário pedir explicitamente (ex.: "ajuste", "corrija").
+- Quando Claude editar um arquivo que está aberto no VS Code, lembrar o usuário de usar **"Reverter Arquivo"** (Ctrl+Shift+P → `Revert File`) para não sobrescrever a correção ao salvar.
+- Tudo no site deve estar em **pt-BR** (textos, mensagens de validação, comentários).
 - Usar **código simples e bem comentado**, evitando abstrações desnecessárias. Esta preferência **vale mais** que a regra do Boost de evitar comentários inline: comentários didáticos (em pt-BR) explicando o "porquê" são bem-vindos.
 - Ir **passo a passo**, uma tarefa por vez, em vez de fazer muitas mudanças de uma só vez.

@@ -25,7 +25,7 @@ test('recusa dois celulares com o mesmo hash de token', function () {
 test('esconde o hash do token quando o celular vira JSON', function () {
     $device = Device::factory()->create();
 
-    // toArray() é o que o Laravel usa por baixo para montar o JSON da API.
+    // toArray() é o que o Laravel usa por baixo para transformar o model em JSON.
     $json = $device->toArray();
 
     expect($json)->toHaveKey('name')->not->toHaveKey('token_hash');
