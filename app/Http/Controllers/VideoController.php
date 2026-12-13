@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreVideoRequest;
+use App\Models\Video;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class VideoController extends Controller
 {
@@ -41,5 +44,25 @@ class VideoController extends Controller
         ]);
 
         return redirect()->route('dashboard')->with('status', 'video-uploaded');
+    }
+
+    /**
+     * Entrega o arquivo do vídeo, mas só para o dono.
+     */
+    public function show(Request $request, Video $video): BinaryFileResponse
+    {
+        // Quem não é o dono recebe 404 (e não 403): assim nem revelamos
+        // que existe um vídeo com esse id.
+        abort_if($video->user_id !== $request->user()->id, 404);
+
+        // Se o arquivo sumiu do disco, respondemos 404 em vez de dar erro 500.
+        abort_unless(Storage::exists($video->path), 404);
+
+        // response()->file() aceita "pedaços" do arquivo (requisições Range).
+        // É isso que permite avançar e voltar no player, e o Safari do iPhone exige isso.
+        // O Content-Type vem do banco, que guardamos no upload.
+        return response()->file(Storage::path($video->path), [
+            'Content-Type' => $video->mime_type,
+        ]);
     }
 }

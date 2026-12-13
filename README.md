@@ -71,3 +71,10 @@ Os testes usam um banco SQLite em memória, então nunca mexem nos seus dados.
 ## Licença
 
 Projeto pessoal de estudo, distribuído sob a licença [MIT](https://opensource.org/licenses/MIT).
+
+    /**
+     * Mostra o dashboard com a lista de vídeos do usuário logado.
+     */
+
+
+     public function index(Request $request): View
