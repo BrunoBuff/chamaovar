@@ -54,3 +54,13 @@ test('manda o visitante para o login', function () {
 
     $response->assertRedirect(route('login'));
 });
+
+test('mostra um player apontando para a rota que entrega o vídeo', function () {
+    $user = User::factory()->create();
+    $video = Video::factory()->for($user)->create();
+
+    $response = actingAs($user)->get(route('dashboard'));
+
+    // O src do <video> precisa ser a rota videos.show, que confere o dono.
+    $response->assertOk()->assertSee(route('videos.show', $video));
+});

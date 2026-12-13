@@ -54,6 +54,20 @@
                                     Enviado em {{ $video->created_at->format('d/m/Y H:i') }}
                                     · {{ \Illuminate\Support\Number::fileSize($video->size) }}
                                 </p>
+
+                                {{-- O src aponta para a rota videos.show: é o VideoController@show que entrega o arquivo, --}}
+                                {{-- e ele só entrega para o dono. preload="metadata" baixa só o começo do arquivo --}}
+                                {{-- (duração e primeira imagem), em vez do vídeo inteiro de cada item da lista. --}}
+                                {{-- playsinline faz o iPhone tocar dentro da página, sem abrir em tela cheia. --}}
+                                <video
+                                    src="{{ route('videos.show', $video) }}"
+                                    controls
+                                    preload="metadata"
+                                    playsinline
+                                    class="mt-3 w-full max-w-xl rounded-lg bg-black"
+                                >
+                                    Seu navegador não consegue reproduzir este vídeo.
+                                </video>
                             </li>
                         @empty
                             <li class="py-3 text-sm text-gray-600">Você ainda não tem replays. Envie um vídeo acima!</li>
